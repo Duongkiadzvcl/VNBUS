@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="vi" class="theme-light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>VNBUS - Kho lưu trữ ảnh xe buýt Việt Nam (Bản hoàn chỉnh 2026)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Montserrat:wght@600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Be Vietnam Pro"', 'sans-serif'],
+                        heading: ['"Montserrat"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background: #f8fafc; color: #09090b; transition: background 0.25s, color 0.25s; }
+        html.theme-dark body { background: #09090b; color: #fafafa; }
+        .glass { background: rgba(255,255,255,0.86); backdrop-filter: blur(16px); }
+        html.theme-dark .glass { background: rgba(18,18,22,0.86); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .bus-card img { transition: transform 0.45s cubic-bezier(.16,1,.3,1); }
+        .bus-card:hover img { transform: scale(1.05); }
+        @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .fade-up { animation: fadeUp 0.35s ease forwards; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Toast -->
+    <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-[100] flex flex-col items-center gap-2 pointer-events-none px-4 w-full max-w-md"></div>
+
+    <!-- Header -->
+    <header class="sticky top-0 z-50 glass border-b border-zinc-200 dark:border-zinc-800">
+        <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+            <button onclick="switchView('archive')" class="flex items-center gap-2.5 shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white font-heading font-black flex items-center justify-center shadow-sm">
+                    <i class="fa-solid fa-bus"></i>
+                </div>
+                <div class="text-left">
+                    <div class="font-heading font-black text-base leading-none flex items-center gap-1.5">
+                        VNBUS
+                        <span id="cloud-dot" class="w-2 h-2 rounded-full bg-amber-400" title="Đang kết nối Supabase"></span>
+                    </div>
+                    <div class="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">Vietnam Bus Archive</div>
+                </div>
+            </button>
+
+            <div class="hidden md:flex flex-1 max-w-md relative">
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-xs"></i>
+                <input id="search-input" type="text" placeholder="Tìm biển số, tuyến, xí nghiệp..." oninput="handleSearch(this.value)"
+                    class="w-full pl-9 pr-4 py-2 text-xs rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-emerald-600">
+            </div>
+
+            <div class="flex items-center gap-2">
+                <nav class="hidden lg:flex items-center gap-1">
+                    <button onclick="switchView('archive')" data-nav="archive" class="nav-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white">Kho ảnh</button>
+                    <button onclick="switchView('routes')" data-nav="routes" class="nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800">Tuyến xe (107)</button>
+                    <button onclick="switchView('spotters')" data-nav="spotters" class="nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800">Bảng XH</button>
+                </nav>
+                <button onclick="openUploadModal()" class="px-3.5 py-2 rounded-xl text-xs font-heading font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-1.5">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <span class="hidden sm:inline">Đăng ảnh</span>
+                </button>
+                <button id="auth-btn" onclick="handleAuthButton()" class="px-3 py-2 rounded-xl text-xs font-semibold border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                    <i class="fa-regular fa-user mr-1"></i><span>Đăng nhập</span>
+                </button>
+                <button onclick="toggleTheme()" class="w-9 h-9 rounded-xl border border-zinc-200 dark:border-zinc-800 flex items-center justify-center">
+                    <i id="theme-icon" class="fa-solid fa-moon text-sm"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 space-y-6">
+        <!-- View 1: Archive -->
+        <section id="view-archive" class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <h1 class="font-heading font-black text-xl uppercase">Kho lưu trữ ảnh</h1>
+                    <span id="count-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-zinc-200 dark:bg-zinc-800">Đang tải...</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="loadBuses(true)" class="w-8 h-8 rounded-xl border border-zinc-200 dark:border-zinc-800 flex items-center justify-center" title="Làm mới">
+                        <i id="refresh-icon" class="fa-solid fa-arrows-rotate text-xs"></i>
+                    </button>
+                    <select id="sort-select" onchange="renderArchive()" class="px-3 py-1.5 text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                        <option value="newest">Mới nhất</option>
+                        <option value="views">Lượt xem cao</option>
+                        <option value="plate">Biển số A → Z</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                <button onclick="setCityFilter('all')" data-city="all" class="city-chip px-3.5 py-1.5 rounded-full text-xs font-bold bg-zinc-900 text-white dark:bg-white dark:text-zinc-900">Tất cả</button>
+                <button onclick="setCityFilter('Hà Nội')" data-city="Hà Nội" class="city-chip px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">Hà Nội</button>
+                <button onclick="setCityFilter('Bắc Ninh')" data-city="Bắc Ninh" class="city-chip px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">Bắc Ninh</button>
+                <button onclick="setCityFilter('Liên tỉnh')" data-city="Liên tỉnh" class="city-chip px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">Liên tỉnh</button>
+            </div>
+
+            <div id="archive-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+            <div id="archive-empty" class="hidden py-16 text-center rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800">
+                <p class="font-heading font-bold text-sm uppercase">Chưa có ảnh nào khớp bộ lọc</p>
+                <p class="text-xs text-zinc-500 mt-1">Đăng nhập và tải ảnh đầu tiên lên hoặc xóa bộ lọc tìm kiếm.</p>
+            </div>
+        </section>
+
+        <!-- View 2: Routes Directory (107 tuyến kèm Xí nghiệp) -->
+        <section id="view-routes" class="hidden space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+                <div>
+                    <h1 class="font-heading font-black text-2xl uppercase">Danh bạ tuyến xe buýt 2026</h1>
+                    <p class="text-xs text-zinc-500 mt-1">Phân nhóm theo Xí nghiệp vận hành trực thuộc Transerco & Bắc Ninh.</p>
+                </div>
+                <select id="operator-filter" onchange="renderRoutes()" class="px-3 py-2 text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                    <option value="all">Tất cả đơn vị (107 tuyến)</option>
+                </select>
+            </div>
+            <div id="routes-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+        </section>
+
+        <!-- View 3: Spotters -->
+        <section id="view-spotters" class="hidden space-y-5">
+            <h1 class="font-heading font-black text-2xl uppercase border-b border-zinc-200 dark:border-zinc-800 pb-4">Bảng xếp hạng Spotter</h1>
+            <div id="spotters-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-zinc-200 dark:border-zinc-800 py-6 text-center text-xs text-zinc-500">
+        <div>VNBUS — Vietnam Bus Archive • Kết nối Supabase Cloud</div>
+        <div class="mt-1">Design by Hung Duong • TikTok/Discord: duongg.1401</div>
+    </footer>
+
+    <!-- Detail Modal -->
+    <div id="detail-modal" class="hidden fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeDetailModal()">
+        <div class="glass w-full max-w-4xl rounded-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col lg:flex-row max-h-[90vh]">
+            <div class="lg:w-3/5 bg-zinc-950 flex items-center justify-center min-h-[260px]">
+                <img id="d-img" src="" alt="" class="max-h-[75vh] w-full object-contain">
+            </div>
+            <div class="lg:w-2/5 p-5 overflow-y-auto space-y-4">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <span id="d-route" class="px-2 py-0.5 rounded bg-emerald-600 text-white font-heading font-black text-xs uppercase"></span>
+                        <h2 id="d-plate" class="font-heading font-black text-2xl uppercase mt-1"></h2>
+                        <p id="d-model" class="text-xs text-zinc-500"></p>
+                    </div>
+                    <button onclick="closeDetailModal()" class="w-8 h-8 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="text-xs space-y-2 border-y border-zinc-200 dark:border-zinc-800 py-3">
+                    <div class="flex justify-between gap-2"><span class="text-zinc-500">Đơn vị</span><span id="d-operator" class="font-semibold text-right"></span></div>
+                    <div class="flex justify-between gap-2"><span class="text-zinc-500">Lộ trình</span><span id="d-route-name" class="font-semibold text-right"></span></div>
+                    <div class="flex justify-between gap-2"><span class="text-zinc-500">Khu vực</span><span id="d-city" class="font-semibold"></span></div>
+                    <div class="flex justify-between gap-2"><span class="text-zinc-500">Tác giả</span><span id="d-author" class="font-bold"></span></div>
+                </div>
+                <div class="flex items-center justify-between">
+                    <button onclick="likeCurrent()" class="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-bold flex items-center gap-1.5">
+                        <i class="fa-solid fa-heart text-rose-500"></i><span id="d-likes">0</span>
+                    </button>
+                    <span class="text-xs text-zinc-500"><i class="fa-regular fa-eye mr-1"></i><span id="d-views">0</span> lượt xem</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Upload Modal -->
+    <div id="upload-modal" class="hidden fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeUploadModal()">
+        <div class="glass w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 p-6 max-h-[90vh] overflow-y-auto space-y-4">
+            <div class="flex items-center justify-between">
+                <h2 class="font-heading font-black text-base uppercase">Đăng ảnh xe buýt lên VNBUS</h2>
+                <button onclick="closeUploadModal()" class="w-8 h-8 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form onsubmit="submitUpload(event)" class="space-y-3 text-xs">
+                <div>
+                    <label class="font-bold block mb-1">Chọn nhanh từ 107 tuyến 2026 (tự điền)</label>
+                    <select id="up-preset" onchange="applyPreset(this.value)" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                        <option value="">-- Chọn tuyến --</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <input id="up-plate" required placeholder="Biển số (VD: 29B-412.89)" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 uppercase font-bold">
+                    <input id="up-route" required placeholder="Số hiệu tuyến" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 font-bold">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <select id="up-city" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                        <option value="Hà Nội">Hà Nội</option>
+                        <option value="Bắc Ninh">Bắc Ninh</option>
+                        <option value="Liên tỉnh">Liên tỉnh</option>
+                    </select>
+                    <input id="up-model" required placeholder="Dòng xe (VD: VinBus EB10)" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                </div>
+                <input id="up-operator" required placeholder="Đơn vị vận hành (VD: Xí nghiệp Bus 10 - 10)" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                <input id="up-route-name" placeholder="Lộ trình tuyến" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                <input id="up-image-url" type="url" required placeholder="URL ảnh (https://...)" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeUploadModal()" class="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800">Hủy</button>
+                    <button id="up-submit-btn" type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 text-white font-heading font-bold">Đăng ngay</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Auth Modal -->
+    <div id="auth-modal" class="hidden fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeAuthModal()">
+        <div class="glass w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <h2 class="font-heading font-black text-base uppercase">Đăng nhập VNBUS</h2>
+                <button onclick="closeAuthModal()" class="w-8 h-8 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <button onclick="signInDiscord()" class="w-full py-2.5 rounded-xl bg-[#5865F2] text-white text-xs font-bold flex items-center justify-center gap-2">
+                <i class="fa-brands fa-discord"></i> Tiếp tục với Discord
+            </button>
+            <form onsubmit="submitLogin(event)" class="space-y-2.5 text-xs">
+                <input id="auth-email" type="email" required placeholder="Email" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                <input id="auth-pass" type="password" required placeholder="Mật khẩu" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                <div id="cf-auth" class="flex justify-center"></div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-heading font-bold">Đăng nhập Email</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://cqumvszzehbhheshobuo.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_Q3783cxmJ29PYwo8aryM-A_LIDLYbNH';
+        const CLOUDFLARE_SITE_KEY = '0x4AAAAAAGYOAvoURDxk9XUc';
+        const sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        const TRANSERCO_UNITS = [
+  "Xí nghiệp Bus Hà Nội",
+  "Xí nghiệp Bus 10 - 10",
+  "Xí nghiệp Bus Yên Viên",
+  "Xí nghiệp Bus Cầu Bươu",
+  "Xí nghiệp Bus nhanh BRT Hà Nội",
+  "Xí nghiệp Xe khách Nam Hà Nội",
+  "Trung tâm Tân Đạt",
+  "Công ty CP Xe điện Hà Nội",
+  "Công ty CP Vận tải Newway"
+];
+        const ROUTES_2026 = [
+  {
+    "route": "02",
+    "routeName": "Bác Cổ - Bến xe Yên Nghĩa",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "03A",
+    "routeName": "Bến xe Giáp Bát - Bến xe Gia Lâm",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "03B",
+    "routeName": "Bến xe Nước Ngầm - Giang Biên",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "04",
+    "routeName": "Long Biên - BV Nội tiết TW cơ sở 2",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "08A",
+    "routeName": "Long Biên - Đông Mỹ",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "08B",
+    "routeName": "Long Biên - Vạn Phúc",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "09A",
+    "routeName": "Bờ Hồ - Đại học Mỏ",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "09B",
+    "routeName": "Bờ Hồ - Bến xe Mỹ Đình",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "11",
+    "routeName": "Công viên Thống Nhất - Học viện Nông nghiệp VN",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "14",
+    "routeName": "Bờ Hồ - Cổ Nhuế",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "16",
+    "routeName": "Bến xe Mỹ Đình - Bến xe Nước Ngầm",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "19",
+    "routeName": "Trần Khánh Dư - Học viện Chính sách & Phát triển",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "23",
+    "routeName": "Nguyễn Công Trứ - Nguyễn Công Trứ",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "26",
+    "routeName": "Mai Động - Sân vận động Quốc gia",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "31",
+    "routeName": "Bách Khoa - Chèm (ĐH Mỏ)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "36",
+    "routeName": "Yên Phụ - KĐT Linh Đàm",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "40",
+    "routeName": "Công viên Thống Nhất - Văn Lâm (Hưng Yên)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "42",
+    "routeName": "Bến xe Giáp Bát - Trung Màu",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "52",
+    "routeName": "Công viên Thống Nhất - Lệ Chi (Gia Lâm)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "86",
+    "routeName": "Ga Hà Nội - Sân bay Nội Bài",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "01",
+    "routeName": "Bến xe Gia Lâm - Bến xe Yên Nghĩa",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "05",
+    "routeName": "Mai Động - ĐH Tài nguyên & Môi trường",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "12",
+    "routeName": "Công viên Nghĩa Đô - Khánh Hà",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "21A",
+    "routeName": "Bến xe Giáp Bát - Bến xe Yên Nghĩa",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "21B",
+    "routeName": "Duyên Thái - Bến xe Mỹ Đình",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "22A",
+    "routeName": "Bến xe Gia Lâm - KĐT Kiến Hưng",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "22B",
+    "routeName": "Bến xe Giáp Bát - Đô Nghĩa",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "24",
+    "routeName": "Long Biên - Cầu Giấy",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "27",
+    "routeName": "Bến xe Yên Nghĩa - Bến xe Nam Thăng Long",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "28",
+    "routeName": "Bến xe Giáp Bát - Đại học Mỏ",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "30",
+    "routeName": "KĐT Gamuda - Bến xe Mỹ Đình",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "32",
+    "routeName": "Bến xe Giáp Bát - Nhổn",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "33",
+    "routeName": "KĐT Thanh Hà - Xuân Đỉnh",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "34",
+    "routeName": "Bến xe Mỹ Đình - Bến xe Gia Lâm",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "38",
+    "routeName": "Bến xe Nam Thăng Long - Mai Động",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "39",
+    "routeName": "Công viên Nghĩa Đô - Tứ Hiệp",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "49",
+    "routeName": "Trần Khánh Dư - Nhổn",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "51",
+    "routeName": "Bến xe Gia Lâm - Trần Vỹ",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "55A",
+    "routeName": "KĐT Times City - Cầu Giấy",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "55B",
+    "routeName": "TTTM Aeon Mall Long Biên - Cầu Giấy",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "88",
+    "routeName": "Bến xe Mỹ Đình - Hòa Lạc - Xuân Mai",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "97",
+    "routeName": "Hoài Đức - Công viên Nghĩa Đô",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "104",
+    "routeName": "Mỹ Đình - Hoàng Liệt",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "105",
+    "routeName": "Đô Nghĩa - Cầu Giấy",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "106",
+    "routeName": "KĐT Mỗ Lao - TTTM Aeon Mall Long Biên",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "107",
+    "routeName": "Kim Mã - Làng VH các dân tộc Việt Nam",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "07",
+    "routeName": "Cầu Giấy - Sân bay Nội Bài",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "15",
+    "routeName": "Bến xe Gia Lâm - Phố Nỉ (TTTM Bình An)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "17",
+    "routeName": "Long Biên - Sân bay Nội Bài",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "43",
+    "routeName": "Công viên Thống Nhất - TT Đông Anh",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "46",
+    "routeName": "Bến xe Mỹ Đình - TT Đông Anh",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "53A",
+    "routeName": "Hoàng Quốc Việt - TT Đông Anh",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "53B",
+    "routeName": "Bến xe Mỹ Đình - Kim Hoa (Mê Linh)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus 10 - 10",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "54",
+    "routeName": "Long Biên - Bắc Ninh",
+    "city": "Liên tỉnh",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "56A",
+    "routeName": "Bến xe Nam Thăng Long - Núi Đôi",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "58",
+    "routeName": "Yên Phụ - Mê Linh",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "59",
+    "routeName": "TT Đông Anh - Học viện Nông nghiệp VN",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "61",
+    "routeName": "Vân Hà (Đông Anh) - BX Nam Thăng Long",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "64",
+    "routeName": "Bến xe Mỹ Đình - Phố Nỉ (Sóc Sơn)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "90",
+    "routeName": "Kim Mã - Cầu Nhật Tân - Sân bay Nội Bài",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "93",
+    "routeName": "Nam Thăng Long - Bắc Sơn (Sóc Sơn)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "96",
+    "routeName": "Công viên Nghĩa Đô - Đông Anh",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "100",
+    "routeName": "Long Biên - KĐT Đặng Xá",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "112",
+    "routeName": "Nam Thăng Long - Thạch Đà (Mê Linh)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Yên Viên",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "06A",
+    "routeName": "Bến xe Giáp Bát - Cầu Giẽ",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "06B",
+    "routeName": "Bến xe Giáp Bát - Hồng Vân",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "06C",
+    "routeName": "Bến xe Giáp Bát - Phú Minh",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "06D",
+    "routeName": "Bến xe Giáp Bát - Tân Dân",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "06E",
+    "routeName": "Bến xe Giáp Bát - Phú Túc",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "13",
+    "routeName": "CV nước Hồ Tây - Cổ Nhuế (HV Cảnh sát)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "25",
+    "routeName": "BV Nhiệt đới TW cơ sở 2 - BX Giáp Bát",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "29",
+    "routeName": "Bến xe Giáp Bát - Tân Lập",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "37",
+    "routeName": "Bến xe Giáp Bát - Chương Mỹ",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "60A",
+    "routeName": "KĐT Tứ Hiệp - Nam Thăng Long",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "60B",
+    "routeName": "BX Nước Ngầm - BV Nhiệt đới TW cơ sở 2",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "62",
+    "routeName": "Bến xe Yên Nghĩa - Bến xe Thường Tín",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "66",
+    "routeName": "Bến xe Yên Nghĩa - Đan Phượng",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "67",
+    "routeName": "Đan Phượng - Đoài Phương",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "87",
+    "routeName": "Bến xe Mỹ Đình - Quốc Oai - Xuân Mai",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "89",
+    "routeName": "Bến xe Yên Nghĩa - Thạch Thất - BX Sơn Tây",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "91",
+    "routeName": "Bến xe Yên Nghĩa - Phú Túc",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "92",
+    "routeName": "Nhổn - Tây Đằng (Ba Vì)",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "94",
+    "routeName": "Bến xe Giáp Bát - Kim Bài",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "99",
+    "routeName": "Kim Mã - BV Nội tiết TW cơ sở 2",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "101A",
+    "routeName": "Bến xe Giáp Bát - Vân Đình",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "101B",
+    "routeName": "Bến xe Giáp Bát - Đại Cường",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "102",
+    "routeName": "Bến xe Yên Nghĩa - Vân Đình",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "103A",
+    "routeName": "Bến xe Mỹ Đình - Hương Sơn",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "103B",
+    "routeName": "Bến xe Mỹ Đình - Hồng Quang",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "110",
+    "routeName": "Bến xe Sơn Tây - Minh Quang",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "111",
+    "routeName": "Bến xe Sơn Tây - Bất Bạt",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "114",
+    "routeName": "Bến xe Yên Nghĩa - Miếu Môn",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "115",
+    "routeName": "Vân Đình - Đại học Lâm Nghiệp",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "116",
+    "routeName": "Bến xe Yên Nghĩa - Yên Xuân",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus Cầu Bươu",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BRT01",
+    "routeName": "Bến xe Yên Nghĩa - Kim Mã",
+    "city": "Hà Nội",
+    "parentCompany": "Transerco",
+    "operator": "Xí nghiệp Bus nhanh BRT Hà Nội",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN01",
+    "routeName": "BX Bắc Ninh - TT Thứa (Lương Tài)",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN02",
+    "routeName": "BX Bắc Ninh - Phả Lại - Sao Đỏ",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN03",
+    "routeName": "BX Bắc Ninh - Cầu Đò Lo (Yên Phong)",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN04",
+    "routeName": "BX Bắc Ninh - Kênh Vàng",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN05",
+    "routeName": "TT Lim - Phật Tích - Đền Đô",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN06",
+    "routeName": "BV TX Từ Sơn - Đông Xuyên",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN07",
+    "routeName": "BX Bắc Ninh - Đê Lai Hạ",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN08",
+    "routeName": "BX Bắc Ninh - Kênh Vàng",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN27",
+    "routeName": "Kênh Vàng - Xuân Lâm (KĐT Khai Sơn)",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN68",
+    "routeName": "KCN VSIP - Chi Lăng (Quế Võ)",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN86A",
+    "routeName": "BX Bắc Ninh - Minh Tân - Đại Lai",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  },
+  {
+    "route": "BN86B",
+    "routeName": "BX Bắc Ninh - Minh Tân - Đại Lai",
+    "city": "Bắc Ninh",
+    "parentCompany": "",
+    "operator": "",
+    "status": "Đang hoạt động"
+  }
+];
+
+        let busDatabase = [];
+        let currentCity = 'all';
+        let searchQuery = '';
+        let activeBus = null;
+        let currentUser = null;
+        let currentProfile = null;
+        let cfToken = null;
+
+        function showToast(msg) {
+            const c = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            el.className = 'fade-up px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-semibold shadow-lg';
+            el.textContent = msg;
+            c.appendChild(el);
+            setTimeout(() => el.remove(), 3000);
+        }
+
+        function toggleTheme() {
+            const html = document.documentElement;
+            const isDark = html.classList.toggle('theme-dark');
+            html.classList.toggle('dark', isDark);
+            document.getElementById('theme-icon').className = isDark ? 'fa-solid fa-sun text-sm' : 'fa-solid fa-moon text-sm';
+            localStorage.setItem('vnbus_theme', isDark ? 'dark' : 'light');
+        }
+        if (localStorage.getItem('vnbus_theme') === 'dark') toggleTheme();
+
+        function switchView(v) {
+            ['archive', 'routes', 'spotters'].forEach(k => document.getElementById('view-' + k).classList.toggle('hidden', k !== v));
+            document.querySelectorAll('.nav-btn').forEach(b => {
+                const active = b.dataset.nav === v;
+                b.className = active
+                    ? 'nav-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white'
+                    : 'nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800';
+            });
+            if (v === 'routes') renderRoutes();
+            if (v === 'spotters') renderSpotters();
+        }
+
+        function setCityFilter(c) {
+            currentCity = c;
+            document.querySelectorAll('.city-chip').forEach(b => {
+                b.className = b.dataset.city === c
+                    ? 'city-chip px-3.5 py-1.5 rounded-full text-xs font-bold bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
+                    : 'city-chip px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800';
+            });
+            renderArchive();
+        }
+
+        function handleSearch(val) {
+            searchQuery = val.trim().toLowerCase();
+            renderArchive();
+            renderRoutes();
+        }
+
+        async function loadBuses(manual = false) {
+            const icon = document.getElementById('refresh-icon');
+            icon.classList.add('fa-spin');
+            try {
+                const { data, error } = await sbClient.from('buses').select('*').order('created_at', { ascending: false });
+                if (error) throw error;
+                busDatabase = (data || []).filter(b => b.approval_status !== 'pending' && b.approval_status !== 'rejected');
+                document.getElementById('cloud-dot').className = 'w-2 h-2 rounded-full bg-emerald-500';
+                renderArchive();
+                if (manual) showToast('Đã đồng bộ ' + busDatabase.length + ' tư liệu từ Supabase!');
+            } catch (e) {
+                document.getElementById('cloud-dot').className = 'w-2 h-2 rounded-full bg-rose-500';
+                showToast('Lỗi tải Supabase: ' + e.message);
+            } finally {
+                icon.classList.remove('fa-spin');
+            }
+        }
+
+        function renderArchive() {
+            const sortBy = document.getElementById('sort-select').value;
+            let list = busDatabase.filter(b => {
+                const matchCity = currentCity === 'all' || b.city === currentCity;
+                const q = searchQuery;
+                const matchQ = !q || (b.plate||'').toLowerCase().includes(q) || (b.route||'').toLowerCase().includes(q) || (b.operator||'').toLowerCase().includes(q) || (b.model||'').toLowerCase().includes(q);
+                return matchCity && matchQ;
+            });
+            if (sortBy === 'views') list.sort((a,b) => (b.views||0) - (a.views||0));
+            else if (sortBy === 'plate') list.sort((a,b) => (a.plate||'').localeCompare(b.plate||''));
+            document.getElementById('count-badge').textContent = list.length + ' tư liệu';
+            const grid = document.getElementById('archive-grid');
+            const empty = document.getElementById('archive-empty');
+            if (!list.length) { grid.innerHTML = ''; empty.classList.remove('hidden'); return; }
+            empty.classList.add('hidden');
+            grid.innerHTML = list.map(b => `
+                <article onclick="openDetailModal('${b.id}')" class="bus-card fade-up rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 cursor-pointer flex flex-col">
+                    <div class="relative aspect-[16/10] bg-zinc-950 overflow-hidden">
+                        <img src="${b.image}" alt="${b.plate}" loading="lazy" class="w-full h-full object-cover">
+                        <span class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-white/95 text-zinc-950 font-heading font-black text-[11px] uppercase">Tuyến ${b.route}</span>
+                        <span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-semibold">${b.city}</span>
+                    </div>
+                    <div class="p-3.5 space-y-1 flex-1 flex flex-col justify-between">
+                        <div>
+                            <h3 class="font-heading font-black text-base uppercase">${b.plate}</h3>
+                            <p class="text-xs text-zinc-600 dark:text-zinc-300 line-clamp-1">${b.model || ''}</p>
+                            <p class="text-[11px] text-zinc-400 line-clamp-1">${b.operator || ''}</p>
+                        </div>
+                        <div class="pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-[11px] text-zinc-500">
+                            <span class="font-semibold">@${b.author || 'Spotter'}</span>
+                            <span><i class="fa-regular fa-eye mr-1"></i>${b.views || 0}</span>
+                        </div>
+                    </div>
+                </article>
+            `).join('');
+        }
+
+        
+        function compareRoutes(a, b) {
+            const parse = (r) => {
+                const s = String(r.route || '').trim().toUpperCase();
+                const m = s.match(/^([A-Z]*)(\d+)([A-Z0-9-]*)$/);
+                if (!m) return { group: 9, prefix: s, num: 99999, suffix: '' };
+                // Tuyến số thuần (01, 02, 03A...) đứng đầu (group 0), tiếp theo là BRT/BN/E... (group 1)
+                const group = m[1] === '' ? 0 : 1;
+                return { group, prefix: m[1], num: parseInt(m[2], 10), suffix: m[3] };
+            };
+            const pa = parse(a);
+            const pb = parse(b);
+            if (pa.group !== pb.group) return pa.group - pb.group;
+            if (pa.prefix !== pb.prefix) return pa.prefix.localeCompare(pb.prefix, 'vi');
+            if (pa.num !== pb.num) return pa.num - pb.num;
+            return pa.suffix.localeCompare(pb.suffix, 'vi', { numeric: true });
+        }
+
+        function populateRouteDropdowns() {
+            const opSel = document.getElementById('operator-filter');
+            const ops = [...new Set(ROUTES_2026.map(r => r.operator || 'Chưa phân đơn vị (Bắc Ninh)'))];
+            opSel.innerHTML = `<option value="all">Tất cả đơn vị (${ROUTES_2026.length} tuyến)</option>` + ops.map(o => `<option value="${o}">${o}</option>`).join('');
+
+            const preset = document.getElementById('up-preset');
+            const sortedPreset = ROUTES_2026.map((r, idx) => ({ r, idx })).sort((a, b) => compareRoutes(a.r, b.r));
+            preset.innerHTML = `<option value="">-- Chọn từ 107 tuyến 2026 --</option>` + sortedPreset.map(({ r, idx }) => `<option value="${idx}">[${r.route}] ${r.routeName} (${r.operator || r.city})</option>`).join('');
+        }
+
+        function applyPreset(idx) {
+            if (idx === '') return;
+            const r = ROUTES_2026[Number(idx)];
+            if (!r) return;
+            document.getElementById('up-route').value = r.route;
+            document.getElementById('up-city').value = r.city;
+            document.getElementById('up-operator').value = r.operator || '';
+            document.getElementById('up-route-name').value = r.routeName;
+        }
+
+        function renderRoutes() {
+            const op = document.getElementById('operator-filter').value;
+            const list = [...ROUTES_2026].sort(compareRoutes).filter(r => {
+                const opName = r.operator || 'Chưa phân đơn vị (Bắc Ninh)';
+                const matchOp = op === 'all' || opName === op;
+                const q = searchQuery;
+                const matchQ = !q || r.route.toLowerCase().includes(q) || r.routeName.toLowerCase().includes(q) || opName.toLowerCase().includes(q);
+                return matchOp && matchQ;
+            });
+            document.getElementById('routes-grid').innerHTML = list.map(r => {
+                const photoCount = busDatabase.filter(b => (b.route||'').toUpperCase() === r.route.toUpperCase()).length;
+                return `
+                    <div class="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2 fade-up">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-heading font-black text-xs uppercase">Tuyến ${r.route}</span>
+                            <span class="text-[11px] font-semibold text-zinc-500">${r.city} • ${photoCount} ảnh</span>
+                        </div>
+                        <h3 class="font-bold text-sm leading-snug">${r.routeName}</h3>
+                        <p class="text-[11px] text-zinc-500"><i class="fa-solid fa-building mr-1"></i>${r.operator || 'Chưa phân đơn vị'}</p>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderSpotters() {
+            const map = new Map();
+            busDatabase.forEach(b => {
+                const a = b.author || 'Spotter_VN';
+                const cur = map.get(a) || { author: a, count: 0, views: 0 };
+                cur.count += 1; cur.views += Number(b.views || 0);
+                map.set(a, cur);
+            });
+            const sorted = [...map.values()].sort((a,b) => b.count - a.count || b.views - a.views);
+            document.getElementById('spotters-grid').innerHTML = sorted.map((s, i) => `
+                <div class="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-heading font-black text-xs flex items-center justify-center">#${i+1}</div>
+                        <div>
+                            <div class="font-bold text-sm">@${s.author}</div>
+                            <div class="text-[11px] text-zinc-500">${s.views} lượt xem</div>
+                        </div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-xs font-bold">${s.count} ảnh</span>
+                </div>
+            `).join('') || '<p class="text-xs text-zinc-500">Chưa có dữ liệu.</p>';
+        }
+
+        function openDetailModal(id) {
+            const b = busDatabase.find(x => x.id === id);
+            if (!b) return;
+            activeBus = b;
+            document.getElementById('d-img').src = b.image;
+            document.getElementById('d-route').textContent = 'Tuyến ' + b.route;
+            document.getElementById('d-plate').textContent = b.plate;
+            document.getElementById('d-model').textContent = b.model || '';
+            document.getElementById('d-operator').textContent = b.operator || '';
+            document.getElementById('d-route-name').textContent = b.route_name || '';
+            document.getElementById('d-city').textContent = b.city || '';
+            document.getElementById('d-author').textContent = '@' + (b.author || 'Spotter');
+            document.getElementById('d-likes').textContent = b.likes || 0;
+            document.getElementById('d-views').textContent = b.views || 0;
+            document.getElementById('detail-modal').classList.remove('hidden');
+        }
+        function closeDetailModal() { document.getElementById('detail-modal').classList.add('hidden'); }
+
+        async function likeCurrent() {
+            if (!activeBus) return;
+            activeBus.likes = Number(activeBus.likes || 0) + 1;
+            document.getElementById('d-likes').textContent = activeBus.likes;
+            await sbClient.from('buses').update({ likes: activeBus.likes }).eq('id', activeBus.id);
+        }
+
+        function openUploadModal() { document.getElementById('upload-modal').classList.remove('hidden'); }
+        function closeUploadModal() { document.getElementById('upload-modal').classList.add('hidden'); }
+
+        async function submitUpload(e) {
+            e.preventDefault();
+            const btn = document.getElementById('up-submit-btn');
+            btn.disabled = true;
+            try {
+                const payload = {
+                    id: 'bus_' + Date.now(),
+                    user_id: currentUser ? currentUser.id : null,
+                    plate: document.getElementById('up-plate').value.trim().toUpperCase(),
+                    route: document.getElementById('up-route').value.trim().toUpperCase(),
+                    city: document.getElementById('up-city').value,
+                    model: document.getElementById('up-model').value.trim(),
+                    operator: document.getElementById('up-operator').value.trim(),
+                    route_name: document.getElementById('up-route-name').value.trim(),
+                    image: document.getElementById('up-image-url').value.trim(),
+                    author: currentProfile?.username || 'Spotter_VN',
+                    status: 'Đang hoạt động',
+                    views: 0, likes: 0, created_at: Date.now()
+                };
+                const { error } = await sbClient.from('buses').insert([payload]);
+                if (error) throw error;
+                closeUploadModal();
+                e.target.reset();
+                showToast('Đã đăng ảnh ' + payload.plate + ' lên kho lưu trữ!');
+                loadBuses();
+            } catch (err) {
+                showToast('Lỗi đăng ảnh: ' + err.message);
+            } finally { btn.disabled = false; }
+        }
+
+        function handleAuthButton() {
+            if (currentUser) {
+                if (confirm('Đăng xuất khỏi @' + (currentProfile?.username || 'User') + '?')) {
+                    sbClient.auth.signOut().then(() => { currentUser = null; currentProfile = null; updateAuthBtn(); });
+                }
+            } else {
+                document.getElementById('auth-modal').classList.remove('hidden');
+                if (window.turnstile) {
+                    document.getElementById('cf-auth').innerHTML = '';
+                    window.turnstile.render('#cf-auth', { sitekey: CLOUDFLARE_SITE_KEY, callback: t => cfToken = t });
+                }
+            }
+        }
+        function closeAuthModal() { document.getElementById('auth-modal').classList.add('hidden'); }
+        function updateAuthBtn() {
+            const b = document.getElementById('auth-btn');
+            b.innerHTML = currentUser ? `<i class="fa-solid fa-user-check mr-1 text-emerald-500"></i><span>${currentProfile?.username || 'User'}</span>` : `<i class="fa-regular fa-user mr-1"></i><span>Đăng nhập</span>`;
+        }
+        async function signInDiscord() {
+            await sbClient.auth.signInWithOAuth({ provider: 'discord', options: { redirectTo: window.location.origin + window.location.pathname } });
+        }
+        async function submitLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('auth-email').value.trim();
+            const password = document.getElementById('auth-pass').value;
+            const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+            if (error) return showToast('Lỗi đăng nhập: ' + error.message);
+            currentUser = data.user;
+            const { data: prof } = await sbClient.from('profiles').select('*').eq('id', currentUser.id).single();
+            currentProfile = prof || { username: email.split('@')[0] };
+            updateAuthBtn(); closeAuthModal(); showToast('Xin chào @' + currentProfile.username);
+        }
+
+        (async function init() {
+            populateRouteDropdowns();
+            const { data: { session } } = await sbClient.auth.getSession();
+            if (session?.user) {
+                currentUser = session.user;
+                const { data: prof } = await sbClient.from('profiles').select('*').eq('id', currentUser.id).single();
+                currentProfile = prof || { username: currentUser.email?.split('@')[0] || 'User' };
+                updateAuthBtn();
+            }
+            loadBuses();
+        })();
+    </script>
+</body>
+</html>
